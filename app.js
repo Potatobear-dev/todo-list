@@ -77,6 +77,21 @@
     if (s.error) return fail(s.error, '불러오기 실패');
     S.tasks = t.data; S.subs = s.data; S.loadedAt = Date.now();
     render(); idleTalk();
+    // 기존 데이터도 "하위작업 기준 날짜"로 맞춤 (차이 나는 작업만 저장)
+    const diff = S.tasks.filter(x => !x.done && derivedDue(x.id) && (x.due_date !== derivedDue(x.id) || x.start_date));
+    if (diff.length) { for (const x of diff) await syncDue(x.id, false); render(); }
+  }
+
+  /* 메인 작업 날짜 = 미완료 하위작업 중 가장 빠른 마감일 (없으면 메인에 입력한 날짜 유지) */
+  function derivedDue(taskId) {
+    return subsOf(taskId).filter(x => !x.done && x.due_date).map(x => x.due_date).sort()[0] || null;
+  }
+  async function syncDue(taskId, rerender = true) {
+    const t = taskById(taskId); if (!t || t.done) return;
+    const d = derivedDue(taskId);
+    if (!d || (t.due_date === d && !t.start_date)) return;
+    await patch('task', taskId, { due_date: d, start_date: null });
+    if (rerender) render();
   }
 
   async function patch(kind, id, fields) {
@@ -134,8 +149,22 @@
     t.done = nd; t.completed_at = nd ? new Date().toISOString() : null;
     render(); renderStats();
     const r = await patch('task', id, { done: nd, completed_at: null });
+    if (r && nd && C.isStageII(t.title)) { await createPostOps(t); return; }
     if (r && nd) toast('완료함으로 이동했어요', { action: '되돌리기', onAction: () => toggleTask(id) });
     render(); renderStats();
+  }
+
+  /* "II. 교육과정 운영" 완료 → "III. 교육 완료 후" + 정산 하위작업 5개 자동 생성 (같은 프로젝트에 미완료 III이 있으면 생략) */
+  async function createPostOps(src) {
+    const dup = S.tasks.find(x => !x.done && x.project === src.project && /^III\.\s/.test((x.title || '').trim()));
+    if (dup) { toast('완료함으로 이동했어요 (이 프로젝트의 "III. 교육 완료 후"는 이미 있어요)'); render(); return; }
+    const t = await createTask({ title: 'III. 교육 완료 후', project: src.project, category: '운영/관리', note: '' }, false);
+    if (!t) return;
+    for (const it of C.postOpsSubtasks(today())) await addSub(t.id, it, false);
+    S.expanded.add(t.id); saveExpanded();
+    await syncDue(t.id);
+    render(); renderStats();
+    toast('"III. 교육 완료 후" 작업과 정산 하위작업 5개를 만들었어요', { ms: 5000 });
   }
 
   async function toggleSub(id, srcEl) {
@@ -145,6 +174,7 @@
     s.done = nd; s.completed_at = nd ? new Date().toISOString() : null;
     render(); renderStats();
     await patch('sub', id, { done: nd, completed_at: null });
+    await syncDue(s.task_id);
     renderStats();
   }
 
@@ -155,7 +185,7 @@
       ? { t: taskById(id), subs: subsOf(id) }
       : { s: subById(id) };
     if (kind === 'task') { S.tasks = S.tasks.filter(t => t.id !== id); S.subs = S.subs.filter(s => s.task_id !== id); }
-    else S.subs = S.subs.filter(s => s.id !== id);
+    else { S.subs = S.subs.filter(s => s.id !== id); syncDue(snap.s.task_id); }
     render(); renderStats();
     const run = async () => {
       pending.delete(key);
@@ -168,7 +198,7 @@
       onAction: () => {
         const p = pending.get(key); if (!p) return;
         clearTimeout(p.timer); pending.delete(key);
-        if (kind === 'task') { S.tasks.push(snap.t); S.subs.push(...snap.subs); } else S.subs.push(snap.s);
+        if (kind === 'task') { S.tasks.push(snap.t); S.subs.push(...snap.subs); } else { S.subs.push(snap.s); syncDue(snap.s.task_id); }
         render(); renderStats();
       },
     });
@@ -196,6 +226,7 @@
     render();
   }
   async function moveRow(kind, id, dir) {
+    if (kind === 'task') return toast('작업은 마감 임박순으로 자동 정렬돼요 (하위작업만 순서 변경 가능)');
     if (S.view !== 'all' || S.q || S.project) return toast('필터를 해제해야 순서를 바꿀 수 있어요');
     let ids;
     if (kind === 'task') {
@@ -249,13 +280,16 @@
     const subLabel = subs.length ? `${exp ? '▾' : '▸'} ${doneCnt}/${subs.length}` : '＋';
     return `<div class="task" data-id="${t.id}">
       <div class="row main cols cat-${catKey(t.category)}${C.isOverdue(t, td) ? ' overdue' : ''}" data-kind="task" data-id="${t.id}">
-        <span class="handle" title="드래그로 순서 변경">⠿</span>
+        <span class="handle nodrag"></span>
         <button class="chk" data-act="toggle" title="완료 (Ctrl+Enter)" aria-label="완료"></button>
         <span class="no">${num}</span>
         ${dateBtn(t)}
         <input class="f-project" data-f="project" list="dl-projects" value="${esc(t.project)}" placeholder="프로젝트" title="${esc(t.project)}">
         <input class="f-cat" data-f="category" list="dl-cats" value="${esc(t.category)}" placeholder="업무구분">
-        <input class="f-title" data-f="title" value="${esc(t.title)}" placeholder="작업 내용" title="${esc(t.title)}">
+        <div class="f-title-cell">
+          <input class="f-title" data-f="title" value="${esc(t.title)}" ${t.category === '상시' ? 'placeholder="작업명 입력"' : 'list="dl-stages" placeholder="단계 선택 ▾ 또는 입력"'} title="${esc(t.title)}">
+          ${t.category === '상시' ? '' : '<button class="stg" data-act="stage" tabindex="-1" title="단계 선택">▾</button>'}
+        </div>
         <input class="f-note" data-f="note" value="${esc(t.note)}" placeholder="비고" title="${esc(t.note)}">
         <button class="subtog${subs.length ? ' has' : ''}" data-act="subs" title="하위작업 (Shift+Enter로 추가)">${subLabel}</button>
         <button class="more" data-act="more" title="상세 편집">⋯</button>
@@ -320,8 +354,8 @@
     const nums = C.computeNumbers(S.tasks);
     const act = S.tasks.filter(t => !t.done);
     const vis = act.filter(t => (!S.project || t.project === S.project) && textMatch(t) && viewMatch(t));
-    const pri = vis.filter(t => t.category !== '상시').sort(C.bySort);
-    const alw = vis.filter(t => t.category === '상시').sort(C.bySort);
+    const pri = vis.filter(t => t.category !== '상시').sort(C.byDue);
+    const alw = vis.filter(t => t.category === '상시').sort(C.byDue);
     const emptyMsg = filtered() ? '조건에 맞는 작업이 없어요' : '비어 있어요! 위 입력창에서 할 일을 추가해 보세요';
     $('#list-pri').innerHTML = pri.map(t => taskHTML(t, nums)).join('') || `<div class="empty">${emptyMsg}</div>`;
     $('#list-alw').innerHTML = alw.map(t => taskHTML(t, nums)).join('') || `<div class="empty">상시 작업 없음</div>`;
@@ -336,12 +370,6 @@
     S.sortables.forEach(s => s.destroy()); S.sortables = [];
     if (!window.Sortable || filtered()) return;
     const common = { handle: '.handle', animation: 120, ghostClass: 'sortable-ghost', delay: 120, delayOnTouchOnly: true };
-    ['#list-pri', '#list-alw'].forEach(sel => {
-      S.sortables.push(Sortable.create($(sel), Object.assign({}, common, {
-        group: sel, draggable: '.task',
-        onEnd: e => { if (e.oldIndex !== e.newIndex) reorder('task', [...e.to.children].map(c => c.dataset.id).filter(Boolean), e.item.dataset.id); },
-      })));
-    });
     $$('.subs').forEach(box => {
       S.sortables.push(Sortable.create(box, Object.assign({}, common, {
         group: `subs-${box.dataset.parent}`, draggable: '.row.sub',
@@ -407,6 +435,7 @@
     const sel = $('#f-project'), cur = S.project;
     sel.innerHTML = '<option value="">전체 프로젝트</option>' + [...projects].sort((a, b) => a.localeCompare(b, 'ko')).map(p => `<option${p === cur ? ' selected' : ''}>${esc(p)}</option>`).join('');
   }
+
 
 
   /* =================== 달력 =================== */
@@ -599,10 +628,24 @@
       if (!c) { inp.value = obj.category; toast('업무구분은 상시 · 제안/협의 · 운영/관리 · 기타 중 하나예요'); return; }
       v = c; inp.value = c;
     }
+    if (f === 'title' && /(^|\s)[@!#]\S/.test(v)) {
+      // 작업명에 @11/20 같은 토큰을 쓰면 날짜(메인은 업무구분·프로젝트도)로 반영하고 이름에서는 뺌
+      const q = C.parseQuick(v, today());
+      const fields = { title: q.title };
+      if (q.due_date) { fields.due_date = q.due_date; fields.start_date = q.start_date || null; }
+      if (kind === 'task' && q.category) fields.category = q.category;
+      if (kind === 'task' && q.project) fields.project = q.project;
+      inp.value = q.title;
+      await patch(kind, id, fields);
+      if (kind === 'sub') await syncDue(obj.task_id, false);
+      return render();
+    }
     if ((obj[f] ?? '') === v) return;
     if (f === 'category') { S.lastCat = v; LS.set('todo.lastCat', v); }
-    await patch(kind, id, { [f]: v });
-    if (f === 'category' || f === 'project') render();
+    const extra = {};
+    if (kind === 'task' && f === 'title' && C.STAGE_CAT[v.trim()] && obj.category !== '상시') extra.category = C.STAGE_CAT[v.trim()];
+    await patch(kind, id, Object.assign({ [f]: v }, extra));
+    if (f === 'category' || f === 'project' || extra.category) render();
   }
 
   /* 프로젝트·업무구분 칸: 포커스하면 비워서 드롭다운 전체 노출, 그냥 나가면 원래 값 복원 */
@@ -665,7 +708,10 @@
     const row = b.closest('.row'); const kind = row?.dataset.kind, id = row?.dataset.id;
     switch (b.dataset.act) {
       case 'toggle': return kind === 'task' ? toggleTask(id, b) : toggleSub(id, b);
-      case 'date': return openDatePicker(kind, id, b);
+      case 'date':
+        if (kind === 'task' && derivedDue(id)) return toast('이 작업의 날짜는 미완료 하위작업 중 가장 빠른 마감일로 자동 계산돼요');
+        return openDatePicker(kind, id, b);
+      case 'stage': return openStageMenu(id, b);
       case 'subs': {
         const tid = id;
         if (!subsOf(tid).length) return addSub(tid);
@@ -700,9 +746,30 @@
     let start = obj.start_date || null;
     if (!due || (start && start >= due)) start = null;     // 기간이 뒤집히거나 날짜를 지우면 시작일도 해제
     await patch(kind, id, { start_date: start, due_date: due });
+    if (kind === 'sub') await syncDue(obj.task_id, false);
     render();
     $(`.row[data-kind="${kind}"][data-id="${id}"] .datebtn`)?.focus();
   }
+
+  /* =================== 단계(작업명) 메뉴 =================== */
+  function openStageMenu(id, btn) {
+    closeStageMenu();
+    const r = btn.getBoundingClientRect();
+    const m = document.createElement('div');
+    m.id = 'stagepop'; m.className = 'pop pbox stagepop';
+    m.style.left = `${Math.max(8, r.right + window.scrollX - 230)}px`; m.style.top = `${r.bottom + window.scrollY + 4}px`;
+    m.innerHTML = C.STAGES.map(st => `<button type="button" data-stage="${esc(st)}">${esc(st)}<span>${esc(C.STAGE_CAT[st])}</span></button>`).join('');
+    m.addEventListener('click', async e => {
+      const b = e.target.closest('[data-stage]'); if (!b) return;
+      const st = b.dataset.stage, t = taskById(id);
+      closeStageMenu();
+      if (!t) return;
+      await patch('task', id, { title: st, category: C.STAGE_CAT[st] });
+      render(); focusField('task', id, 'title');
+    });
+    document.body.appendChild(m);
+  }
+  function closeStageMenu() { $('#stagepop')?.remove(); }
 
   /* =================== 상세 편집 (⋯ / 모바일) =================== */
   function openDetail(id) {
@@ -800,7 +867,7 @@
     const rows = [
       ['Enter', '아래 행으로 이동 (마지막 행이면 새 작업/하위작업 추가)'],
       ['Shift + Enter', '하위작업 추가'], ['Ctrl + Enter', '완료 체크/해제'],
-      ['Alt + ↑ / ↓', '행 순서 이동'], ['↑ / ↓', '작업·비고 칸에서 위아래 이동'],
+      ['Alt + ↑ / ↓', '하위작업 순서 이동 (작업은 마감 임박순 자동 정렬)'], ['@11/20', '작업명·하위작업 칸에 쓰면 그 날짜가 마감일로 입력됨'], ['↑ / ↓', '작업·비고 칸에서 위아래 이동'],
       ['Tab / Shift+Tab', '칸 이동'], ['Ctrl + Delete', '행 삭제 (5초간 되돌리기)'],
       ['Esc', '편집 취소 / 창 닫기'], ['N', '빠른 입력으로 이동'], ['Ctrl + K  또는  /', '검색'],
       ['Alt + R', '업무보고 생성'], ['Alt + B', '일괄 붙여넣기'], ['?', '이 도움말'],
@@ -826,7 +893,7 @@
       await addSub(parent.id, q, false);
     } else {
       const p = q.project ?? $('#q-project').value.trim();
-      await createTask({ title: q.title, project: p, category: q.category || $('#q-cat').value, start_date: q.start_date, due_date: q.due_date }, false);
+      await createTask({ title: q.title, project: p, category: q.category || ($('#q-cat').value !== '상시' && C.STAGE_CAT[q.title]) || $('#q-cat').value, start_date: q.start_date, due_date: q.due_date }, false);
       if (q.project) $('#q-project').value = q.project;
     }
     $('#q-title').value = '';
@@ -880,6 +947,7 @@
     $('#btn-logout').onclick = async () => { flushDeletes(); await sb.auth.signOut(); location.reload(); };
 
     $('#quickdate').addEventListener('change', onQuickDateChange);
+    document.addEventListener('mousedown', e => { if (!e.target.closest('#stagepop, .stg')) closeStageMenu(); });
 
     document.addEventListener('keydown', e => {
       if (e.isComposing) return;

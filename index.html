@@ -249,6 +249,18 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
   .arow.td{grid-template-columns:26px 74px minmax(0,1fr)} .arow.td .aproj,.arow.td .aloc{display:none}
 }
 
+
+/* ── 작업명 단계 메뉴 ── */
+.f-title-cell{position:relative; min-width:0; display:flex; align-items:center}
+.f-title-cell .f-title{padding-right:28px}
+.f-title-cell .stg{position:absolute; right:4px; top:50%; transform:translateY(-50%); width:22px; height:26px; border:0; border-radius:4px; background:transparent; color:var(--text3); font-size:12px; padding:0}
+.f-title-cell .stg:hover{background:var(--accent-soft); color:var(--accent2)}
+.handle.nodrag{cursor:default}
+.stagepop{width:230px; padding:6px}
+.stagepop button{display:flex; justify-content:space-between; align-items:center; width:100%; border:0; background:transparent; text-align:left; padding:9px 10px; border-radius:var(--r-sm); font-size:14px; font-weight:600}
+.stagepop button:hover{background:var(--accent-soft); color:var(--accent2)}
+.stagepop button span{font-size:12px; font-weight:500; color:var(--text3)}
+
 /* ── 팝오버 / 모달 / 토스트 ── */
 .pop{position:absolute; z-index:40; padding:14px; width:280px; box-shadow:var(--sh-high)}
 .pop label{display:block; font-size:12.5px; font-weight:700; color:var(--text2); margin-bottom:10px}
@@ -316,7 +328,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
   .row .f-project,.row .f-cat,.row .f-note{display:none}
   .row.main .datebtn{order:5; padding:0 2px}
   .row.main .datebtn .dtxt{display:none}
-  .row.main .f-title{order:4}
+  .row.main .f-title-cell{order:4}
   .row.main .subtog{order:6} .row.main .more{order:7}
   .row.sub .sub-title{grid-column:auto; order:4}
   .row.sub .sub-title input{padding-left:8px}
@@ -385,7 +397,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
     <form class="quick pbox" id="quick" autocomplete="off">
       <input id="q-project" list="dl-projects" placeholder="프로젝트">
       <select id="q-cat"></select>
-      <input id="q-title" placeholder="할 일 입력 후 Enter   ·   Shift+Enter = 방금 추가한 작업의 하위작업">
+      <input id="q-title" list="dl-stages" placeholder="단계 선택 또는 작업명 입력 후 Enter   ·   Shift+Enter = 방금 추가한 작업의 하위작업 (@12/18 날짜)">
       <button class="pbtn primary" type="submit">추가</button>
     </form>
     <div class="qhint">입력 토큰 &nbsp; <b>@11/20</b> 마감 · <b>@11/9-12</b> 기간 · <b>@금</b> 이번 주 금요일 · <b>!운영</b> 업무구분 · <b>#프로젝트명</b> (띄어쓰기는 _)</div>
@@ -394,7 +406,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
       <div class="cols thead">
         <div></div><div></div><div style="text-align:center">No</div><div>날짜</div><div>프로젝트</div><div>업무구분</div><div>작업</div><div>비고</div><div>하위</div><div></div>
       </div>
-      <div class="glabel"><span class="tag">우선순위 작업</span><span class="cnt" id="cnt-pri"></span><span class="bar"></span><span class="hint">드래그 또는 Alt+↑↓ 로 순서 변경</span></div>
+      <div class="glabel"><span class="tag">우선순위 작업</span><span class="cnt" id="cnt-pri"></span><span class="bar"></span><span class="hint">마감 임박순 자동 정렬 · 날짜는 미완료 하위작업 기준</span></div>
       <div id="list-pri"></div>
       <div class="glabel"><span class="tag">상시 작업</span><span class="cnt" id="cnt-alw"></span><span class="bar"></span><span class="hint">우선순위 번호 없음</span></div>
       <div id="list-alw"></div>
@@ -406,6 +418,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
 </div>
 
 <datalist id="dl-projects"></datalist>
+<datalist id="dl-stages"><option value="I. 교육과정 제안"><option value="II. 교육과정 운영"><option value="III. 교육 완료 후"><option value="IV. 기타"></datalist>
 <datalist id="dl-cats"><option value="상시"><option value="제안/협의"><option value="운영/관리"><option value="기타"></datalist>
 
 <input type="date" id="quickdate" tabindex="-1" aria-hidden="true">

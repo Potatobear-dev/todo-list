@@ -63,20 +63,43 @@
   }
 
   const bySort = (a, b) => a.sort_order - b.sort_order;
+  /* 메인 작업 정렬: 마감 임박순(날짜 없는 작업은 맨 아래), 같은 날짜는 입력 순서 */
+  const byDue = (a, b) => (a.due_date || '9999-12-31').localeCompare(b.due_date || '9999-12-31') || a.sort_order - b.sort_order;
   const isAlways = t => t.category === '상시';
   function orderTasks(tasks) {
-    return tasks.filter(t => !isAlways(t)).sort(bySort).concat(tasks.filter(isAlways).sort(bySort));
+    return tasks.filter(t => !isAlways(t)).sort(byDue).concat(tasks.filter(isAlways).sort(byDue));
   }
-  /* 번호: 미완료 + 상시 아닌 작업만 1..n (상시는 '-') */
+  /* 번호: 미완료 + 상시 아닌 작업만, 마감 임박순 1..n (상시는 '-') */
   function computeNumbers(tasks) {
     const m = {}; let n = 0;
-    for (const t of tasks.filter(t => !t.done && !isAlways(t)).sort(bySort)) m[t.id] = ++n;
+    for (const t of tasks.filter(t => !t.done && !isAlways(t)).sort(byDue)) m[t.id] = ++n;
     return m;
+  }
+
+  /* 메인 작업 단계(작업명 드롭다운) → 업무구분 자동 매핑 */
+  const STAGES = ['I. 교육과정 제안', 'II. 교육과정 운영', 'III. 교육 완료 후', 'IV. 기타'];
+  const STAGE_CAT = { 'I. 교육과정 제안': '제안/협의', 'II. 교육과정 운영': '운영/관리', 'III. 교육 완료 후': '운영/관리', 'IV. 기타': '기타' };
+  const isStageII = title => /^II\.\s/.test((title || '').trim());
+
+  /* "II. 교육과정 운영" 완료 시 자동 생성할 "III. 교육 완료 후" 하위작업 마감일
+     기준: 체크한 날(c)이 속한 주(월~일)의 금요일. 금·토·일에 체크하면 금요일이 지났으므로 다음 주로 */
+  function postOpsSubtasks(cYmd) {
+    const c = parseYmd(cYmd), mon = startOfWeek(c), dow = c.getDay();
+    const afterFri = dow === 5 || dow === 6 || dow === 0;
+    const fri = ymd(addDays(mon, 4)), nextMon = ymd(addDays(mon, 7)), nextFri = ymd(addDays(mon, 11));
+    return [
+      { title: '담당자 해피콜', due_date: ymd(addDays(c, 1)) },
+      { title: '세금계산서 발행', due_date: afterFri ? nextMon : fri },
+      { title: '강사료(지출결의) 처리', due_date: afterFri ? nextMon : fri },
+      { title: '운영비(지출결의) 처리', due_date: afterFri ? nextMon : fri },
+      { title: '출장비 처리', due_date: afterFri ? nextFri : fri },
+    ];
   }
 
   /* 보고서 한 줄 이름: 프로젝트 + 작업 (작업이 프로젝트명으로 시작하면 중복 생략) */
   function taskName(t) {
-    const p = (t.project || '').trim(), ti = (t.title || '').trim();
+    // 보고서·달력용 이름: 단계 번호(I. II. …)는 떼고 "프로젝트 + 작업"
+    const p = (t.project || '').trim(), ti = (t.title || '').trim().replace(/^(?:I|II|III|IV|V)\.\s*/, '');
     if (!p) return ti;
     if (!ti) return p;
     return ti.startsWith(p) ? ti : `${p} ${ti}`;
@@ -205,7 +228,8 @@
 
   root.TodoCore = {
     CATS, pad, ymd, parseYmd, addDays, startOfWeek, tsYmd, todayYmd, weekInfo, weekLabel, mmdd,
-    rangeText, dateCellText, dday, ddayLabel, isOverdue, roman, normCat, bySort, orderTasks,
+    rangeText, dateCellText, dday, ddayLabel, isOverdue, roman, normCat, bySort, byDue, orderTasks,
+    STAGES, STAGE_CAT, isStageII, postOpsSubtasks,
     computeNumbers, taskName, buildReport, weekStats, streak, parseDateToken, parseQuick, parseBulk,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
