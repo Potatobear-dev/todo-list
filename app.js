@@ -66,7 +66,7 @@
   /* =================== 데이터 =================== */
   const taskById = id => S.tasks.find(t => t.id === id);
   const subById = id => S.subs.find(s => s.id === id);
-  const subsOf = id => S.subs.filter(s => s.task_id === id).sort(C.bySort);
+  const subsOf = id => S.subs.filter(s => s.task_id === id).sort(C.byDue);   // 하위작업도 마감 임박순(날짜 없음은 아래)
 
   async function loadAll() {
     const [t, s] = await Promise.all([
@@ -226,7 +226,7 @@
     render();
   }
   async function moveRow(kind, id, dir) {
-    if (kind === 'task') return toast('작업은 마감 임박순으로 자동 정렬돼요 (하위작업만 순서 변경 가능)');
+    return toast('작업과 하위작업은 마감 임박순으로 자동 정렬돼요');
     if (S.view !== 'all' || S.q || S.project) return toast('필터를 해제해야 순서를 바꿀 수 있어요');
     let ids;
     if (kind === 'task') {
@@ -290,6 +290,9 @@
           <input class="f-title" data-f="title" value="${esc(t.title)}" ${t.category === '상시' ? 'placeholder="작업명 입력"' : 'list="dl-stages" placeholder="단계 선택 ▾ 또는 입력"'} title="${esc(t.title)}">
           ${t.category === '상시' ? '' : '<button class="stg" data-act="stage" tabindex="-1" title="단계 선택">▾</button>'}
         </div>
+        ${(() => { const nx = subs.filter(x => !x.done)[0];   // 가장 임박한 미완료 하위작업 (보기 전용)
+          return `<button class="f-next" data-act="subs-open" tabindex="-1" title="${nx ? esc(nx.title) + ' — 클릭하면 하위작업 펼치기' : '하위작업 추가'}">${nx
+            ? `<span class="nx">↳ ${esc(nx.title)}</span>` : `<span class="ph">${subs.length ? '하위작업 모두 완료' : '—'}</span>`}</button>`; })()}
         <input class="f-note" data-f="note" value="${esc(t.note)}" placeholder="비고" title="${esc(t.note)}">
         <button class="subtog${subs.length ? ' has' : ''}" data-act="subs" title="하위작업 (Shift+Enter로 추가)">${subLabel}</button>
         <button class="more" data-act="more" title="상세 편집">⋯</button>
@@ -302,7 +305,7 @@
   function subHTML(s, i) {
     const td = today();
     return `<div class="row sub cols${s.done ? ' done' : ''}${C.isOverdue(s, td) ? ' overdue' : ''}" data-kind="sub" data-id="${s.id}">
-      <span class="handle" title="드래그">⠿</span>
+      <span class="handle nodrag"></span>
       <button class="chk${s.done ? ' on' : ''}" data-act="toggle" aria-label="완료"></button>
       <span class="no">${C.roman(i + 1)}.</span>
       ${dateBtn(s)}
@@ -370,12 +373,6 @@
     S.sortables.forEach(s => s.destroy()); S.sortables = [];
     if (!window.Sortable || filtered()) return;
     const common = { handle: '.handle', animation: 120, ghostClass: 'sortable-ghost', delay: 120, delayOnTouchOnly: true };
-    $$('.subs').forEach(box => {
-      S.sortables.push(Sortable.create(box, Object.assign({}, common, {
-        group: `subs-${box.dataset.parent}`, draggable: '.row.sub',
-        onEnd: e => { if (e.oldIndex !== e.newIndex) reorder('sub', [...e.to.children].map(c => c.dataset.id), e.item.dataset.id); },
-      })));
-    });
   }
 
   function renderDone() {
@@ -718,6 +715,9 @@
         S.expanded.has(tid) ? S.expanded.delete(tid) : S.expanded.add(tid); saveExpanded(); return render();
       }
       case 'addsub': return addSub(b.dataset.id);
+      case 'subs-open':
+        if (!subsOf(id).length) return addSub(id);
+        S.expanded.add(id); saveExpanded(); return render();
       case 'delsub': return deleteLater('sub', id);
       case 'more': return openDetail(id);
     }
@@ -867,7 +867,7 @@
     const rows = [
       ['Enter', '아래 행으로 이동 (마지막 행이면 새 작업/하위작업 추가)'],
       ['Shift + Enter', '하위작업 추가'], ['Ctrl + Enter', '완료 체크/해제'],
-      ['Alt + ↑ / ↓', '하위작업 순서 이동 (작업은 마감 임박순 자동 정렬)'], ['@11/20', '작업명·하위작업 칸에 쓰면 그 날짜가 마감일로 입력됨'], ['↑ / ↓', '작업·비고 칸에서 위아래 이동'],
+      ['@11/20', '작업명·하위작업 칸에 쓰면 그 날짜가 마감일로 입력됨'], ['↑ / ↓', '작업·비고 칸에서 위아래 이동'],
       ['Tab / Shift+Tab', '칸 이동'], ['Ctrl + Delete', '행 삭제 (5초간 되돌리기)'],
       ['Esc', '편집 취소 / 창 닫기'], ['N', '빠른 입력으로 이동'], ['Ctrl + K  또는  /', '검색'],
       ['Alt + R', '업무보고 생성'], ['Alt + B', '일괄 붙여넣기'], ['?', '이 도움말'],

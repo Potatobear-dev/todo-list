@@ -120,7 +120,7 @@
     const nextSun = ymd(addDays(w.sun, 7));
     const byTask = {};
     for (const s of subs) (byTask[s.task_id] = byTask[s.task_id] || []).push(s);
-    Object.values(byTask).forEach(a => a.sort(bySort));
+    Object.values(byTask).forEach(a => a.sort(byDue));   // 하위작업도 마감 임박순
 
     const doneThisWeek = it => { if (!it.done || !it.completed_at) return false; const d = tsYmd(it.completed_at); return d >= w.monYmd && d <= w.sunYmd; };
     const dueByNext = d => !!d && d <= nextSun;

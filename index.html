@@ -102,7 +102,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
 
 /* ── 표 ── */
 .board{overflow:hidden}
-.cols{display:grid; grid-template-columns:26px 40px 44px 160px 200px 116px minmax(260px,1fr) minmax(170px,300px) 74px 42px; align-items:center}
+.cols{display:grid; grid-template-columns:26px 40px 44px 156px 190px 112px minmax(160px,230px) minmax(220px,1fr) minmax(130px,240px) 74px 42px; align-items:center}
 .thead{font-size:12.5px; font-weight:700; color:var(--text3); background:var(--sunken); height:38px; border-bottom:1px solid var(--line); letter-spacing:.02em}
 .thead > div{padding:0 8px; white-space:nowrap}
 .glabel{display:flex; align-items:center; gap:10px; padding:16px 16px 10px; background:var(--surface); border-top:1px solid var(--line)}
@@ -151,7 +151,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
 .row.sub{height:40px; background:var(--surface)}
 .row.sub:hover{background:#fdfbf8}
 .row.sub.overdue{background:var(--warn-bg)}
-.row.sub .sub-title{grid-column:5 / 9}
+.row.sub .sub-title{grid-column:5 / 10}
 .row.sub .sub-title input{font-weight:400; font-size:14.5px; padding-left:26px; color:var(--text)}
 .row.sub.done .sub-title input{text-decoration:line-through; color:var(--text3)}
 .row.sub .chk{width:17px; height:17px}
@@ -250,6 +250,13 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
 }
 
 
+/* ── 다음 세부작업(보기 전용) ── */
+.f-next{border:1px solid transparent; border-radius:var(--r-sm); background:transparent; height:36px; padding:0 8px; text-align:left; min-width:0; overflow:hidden; display:flex; align-items:center; cursor:pointer}
+.f-next:hover{border-color:var(--line); background:var(--surface)}
+.f-next .nx{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px; color:var(--text2)}
+.f-next .ph{font-size:13px; color:#b8ada1}
+.row.overdue .f-next .nx{color:#7a5a12}
+
 /* ── 작업명 단계 메뉴 ── */
 .f-title-cell{position:relative; min-width:0; display:flex; align-items:center}
 .f-title-cell .f-title{padding-right:28px}
@@ -304,7 +311,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
 
 /* ── 태블릿 ── */
 @media (max-width:1180px){
-  .cols{grid-template-columns:24px 36px 38px 140px 160px 104px minmax(200px,1fr) minmax(120px,200px) 66px 38px}
+  .cols{grid-template-columns:22px 34px 36px 136px 150px 100px minmax(140px,190px) minmax(160px,1fr) minmax(100px,170px) 64px 36px}
   .drow,.dsub{grid-template-columns:40px 130px 108px 160px minmax(200px,1fr) 40px}
   .wrap{padding:22px 18px 90px}
 }
@@ -325,7 +332,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
   .thead{display:none}
   .cols{grid-template-columns:22px 32px 26px minmax(0,1fr) auto 46px 34px}
   .row{height:50px}
-  .row .f-project,.row .f-cat,.row .f-note{display:none}
+  .row .f-project,.row .f-cat,.row .f-note,.row .f-next{display:none}
   .row.main .datebtn{order:5; padding:0 2px}
   .row.main .datebtn .dtxt{display:none}
   .row.main .f-title-cell{order:4}
@@ -404,7 +411,7 @@ select.psel{border:1px solid var(--line2); background:var(--raised); border-radi
 
     <div class="board pbox">
       <div class="cols thead">
-        <div></div><div></div><div style="text-align:center">No</div><div>날짜</div><div>프로젝트</div><div>업무구분</div><div>작업</div><div>비고</div><div>하위</div><div></div>
+        <div></div><div></div><div style="text-align:center">No</div><div>날짜</div><div>프로젝트</div><div>업무구분</div><div>작업</div><div>다음 세부작업</div><div>비고</div><div>하위</div><div></div>
       </div>
       <div class="glabel"><span class="tag">우선순위 작업</span><span class="cnt" id="cnt-pri"></span><span class="bar"></span><span class="hint">마감 임박순 자동 정렬 · 날짜는 미완료 하위작업 기준</span></div>
       <div id="list-pri"></div>
