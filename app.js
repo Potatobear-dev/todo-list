@@ -634,6 +634,13 @@
       if (kind === 'task' && q.project) fields.project = q.project;
       inp.value = q.title;
       await patch(kind, id, fields);
+      if (q.dates && q.dates.length > 1) {   // 반복 입력: 이 행은 첫 날짜, 나머지 날짜는 같은 내용으로 새로 만듦
+        for (const d of q.dates.slice(1)) {
+          if (kind === 'sub') await addSub(obj.task_id, { title: q.title, due_date: d }, false);
+          else await createTask({ title: q.title, project: obj.project, category: obj.category, note: obj.note, due_date: d }, false);
+        }
+        toast(`${q.dates.length}개를 날짜별로 만들었어요`);
+      }
       if (kind === 'sub') await syncDue(obj.task_id, false);
       return render();
     }
@@ -837,9 +844,9 @@
       if (!items.length) { pv.innerHTML = '<div class="empty">인식된 작업이 없어요</div>'; $('#bk-add', d).disabled = true; return; }
       pv.innerHTML = items.map((it, i) => `
         <div class="bulkrow"><input type="checkbox" data-i="${i}" checked><input type="text" data-i="${i}" value="${esc(it.title)}">
-          <span class="d">${esc(C.dateCellText(it.start_date, it.due_date))}${it.project ? ` #${esc(it.project)}` : ''}</span></div>
+          <span class="d">${it.dates ? `${it.dates.length}개 · ${esc(C.mmdd(it.dates[0]))}~${esc(C.mmdd(it.dates[it.dates.length - 1]))}` : esc(C.dateCellText(it.start_date, it.due_date))}${it.project ? ` #${esc(it.project)}` : ''}</span></div>
         ${it.subs.map((s, j) => `<div class="bulkrow sub"><input type="checkbox" data-i="${i}" data-j="${j}" checked><input type="text" data-i="${i}" data-j="${j}" value="${esc(s.title)}">
-          <span class="d">${esc(C.dateCellText(s.start_date, s.due_date))}</span></div>`).join('')}`).join('');
+          <span class="d">${s.dates ? `${s.dates.length}개 · ${esc(C.mmdd(s.dates[0]))}~${esc(C.mmdd(s.dates[s.dates.length - 1]))}` : esc(C.dateCellText(s.start_date, s.due_date))}</span></div>`).join('')}`).join('');
       $('#bk-add', d).disabled = false;
     };
     $('#bk-add', d).onclick = async () => {
@@ -851,11 +858,17 @@
       for (let i = 0; i < items.length; i++) {
         if (!on(i)) continue;
         const it = items[i];
-        const t = await createTask({ title: val(i), project: it.project || defP, category: it.category || defC, start_date: it.start_date, due_date: it.due_date }, false);
-        if (!t) break; n++;
-        for (let j = 0; j < it.subs.length; j++) {
-          if (!on(i, j)) continue;
-          await addSub(t.id, Object.assign({}, it.subs[j], { title: val(i, j) }), false); n++;
+        for (const d of (it.dates && it.dates.length ? it.dates : [it.due_date || null])) {   // 반복이면 메인(+하위) 세트를 날짜별로
+          const t = await createTask({ title: val(i), project: it.project || defP, category: it.category || (defC !== '상시' && C.STAGE_CAT[val(i)]) || defC, start_date: it.dates ? null : it.start_date, due_date: d }, false);
+          if (!t) break; n++;
+          for (let j = 0; j < it.subs.length; j++) {
+            if (!on(i, j)) continue;
+            const sj = it.subs[j];
+            for (const sd of (sj.dates && sj.dates.length ? sj.dates : [sj.due_date || null])) {
+              await addSub(t.id, { title: val(i, j), start_date: sj.dates ? null : sj.start_date, due_date: sd }, false); n++;
+            }
+          }
+          await syncDue(t.id, false);
         }
       }
       closeModal(); render(); toast(`${n}개 항목을 추가했어요`); cheer();
@@ -867,7 +880,7 @@
     const rows = [
       ['Enter', '아래 행으로 이동 (마지막 행이면 새 작업/하위작업 추가)'],
       ['Shift + Enter', '하위작업 추가'], ['Ctrl + Enter', '완료 체크/해제'],
-      ['@11/20', '작업명·하위작업 칸에 쓰면 그 날짜가 마감일로 입력됨'], ['↑ / ↓', '작업·비고 칸에서 위아래 이동'],
+      ['@11/20', '작업명·하위작업 칸에 쓰면 그 날짜가 마감일로 입력됨'], ['@12/18-20 매일', '기간 + 매일/평일/매주 월 → 날짜별로 하나씩 생성'], ['↑ / ↓', '작업·비고 칸에서 위아래 이동'],
       ['Tab / Shift+Tab', '칸 이동'], ['Ctrl + Delete', '행 삭제 (5초간 되돌리기)'],
       ['Esc', '편집 취소 / 창 닫기'], ['N', '빠른 입력으로 이동'], ['Ctrl + K  또는  /', '검색'],
       ['Alt + R', '업무보고 생성'], ['Alt + B', '일괄 붙여넣기'], ['?', '이 도움말'],
@@ -887,15 +900,20 @@
     const raw = $('#q-title').value.trim(); if (!raw) return;
     const q = C.parseQuick(raw, today());
     if (!q.title) return;
+    const dates = q.dates && q.dates.length ? q.dates : [q.due_date || null];   // 반복 입력이면 날짜별로 여러 개
+    if (q.dates && !q.dates.length) return toast('그 기간에 해당하는 날짜가 없어요');
     if (asSub) {
       const parent = S.lastCreatedId && taskById(S.lastCreatedId);
       if (!parent) return toast('먼저 메인 작업을 하나 추가해 주세요');
-      await addSub(parent.id, q, false);
+      for (const d of dates) await addSub(parent.id, { title: q.title, start_date: q.dates ? null : q.start_date, due_date: d }, false);
+      await syncDue(parent.id, false);
     } else {
       const p = q.project ?? $('#q-project').value.trim();
-      await createTask({ title: q.title, project: p, category: q.category || ($('#q-cat').value !== '상시' && C.STAGE_CAT[q.title]) || $('#q-cat').value, start_date: q.start_date, due_date: q.due_date }, false);
+      const cat = q.category || ($('#q-cat').value !== '상시' && C.STAGE_CAT[q.title]) || $('#q-cat').value;
+      for (const d of dates) await createTask({ title: q.title, project: p, category: cat, start_date: q.dates ? null : q.start_date, due_date: d }, false);
       if (q.project) $('#q-project').value = q.project;
     }
+    if (dates.length > 1) { render(); toast(`${dates.length}개를 날짜별로 추가했어요 (${C.mmdd(dates[0])} ~ ${C.mmdd(dates[dates.length - 1])})`); }
     $('#q-title').value = '';
     $('#q-title').focus();
   }

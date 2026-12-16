@@ -192,9 +192,23 @@
     return { start: s, due: e };
   }
   /* 빠른입력 토큰: @날짜  !업무구분  #프로젝트(밑줄=공백)  끝의 (11/09-12) */
-  function parseQuick(text, today) {
+  /* 반복: @기간 + 매일 / 평일 / 매주 월(,수…) → 날짜 목록 (최대 100개) */
+  const REPEAT_RE = /\s(매일|평일|매주\s*([월화수목금토일](?:\s*[,·]?\s*[월화수목금토일])*))(?=\s)/;
+  function expandRepeat(start, due, kind, daysTxt) {
+    const want = kind === '매일' ? null : kind === '평일' ? [1, 2, 3, 4, 5]
+      : [...daysTxt.replace(/[\s,·]/g, '')].map(ch => DAYWORD[ch]);
+    const out = [];
+    for (let d = parseYmd(start); ymd(d) <= due && out.length < 100; d = addDays(d, 1)) {
+      if (!want || want.includes(d.getDay())) out.push(ymd(d));
+    }
+    return out;
+  }
+  function parseQuick(text, today, noRepeat) {
     const out = {};
     let rest = ` ${text} `;
+    let rep = null;
+    const rm = noRepeat ? null : rest.match(REPEAT_RE);
+    if (rm) { rep = { kind: rm[1].startsWith('매주') ? '매주' : rm[1], days: rm[2] || '' }; rest = rest.replace(rm[0], ' '); }
     rest = rest.replace(/\s@(\S+)/g, (all, tok) => { const r = parseDateToken(tok, today); if (r) { out.start_date = r.start; out.due_date = r.due; return ' '; } return all; });
     rest = rest.replace(/\s!(\S+)/g, (all, tok) => { const c = normCat(tok); if (c) { out.category = c; return ' '; } return all; });
     rest = rest.replace(/\s#(\S+)/g, (all, tok) => { out.project = tok.replace(/_/g, ' '); return ' '; });
@@ -204,6 +218,14 @@
       return all;
     });
     out.title = rest.replace(/\s+/g, ' ').trim();
+    if (rep) {
+      if (out.start_date && out.due_date) {           // 기간이 있을 때만 날짜별로 나눔
+        out.dates = expandRepeat(out.start_date, out.due_date, rep.kind, rep.days);
+        out.start_date = null; out.due_date = out.dates[0] || null;
+      } else {
+        return parseQuick(text, today, true);          // 기간이 없으면 반복어는 일반 글자로 취급
+      }
+    }
     return out;
   }
   /* 일괄 붙여넣기: 들여쓰기·i./ii.·• 줄 = 하위작업, 그 외 = 메인 */
@@ -220,7 +242,7 @@
       if (!clean) continue;
       const q = parseQuick(clean, today);
       if (!q.title) continue;
-      if (cur && (indented || romanLead || dotLead)) cur.subs.push({ title: q.title, start_date: q.start_date || null, due_date: q.due_date || null });
+      if (cur && (indented || romanLead || dotLead)) cur.subs.push({ title: q.title, start_date: q.start_date || null, due_date: q.due_date || null, dates: q.dates });
       else { cur = Object.assign({ subs: [] }, q); items.push(cur); }
     }
     return items;
